@@ -126,8 +126,7 @@ StegoReveal/
 │   │   ├── bug_report.md
 │   │   └── feature_request.md
 │   ├── workflows/
-│   │   ├── ci.yml                 # Automated verification
-│   │   └── deploy.yml             # GitHub Pages deployment
+│   │   └── ci.yml                 # Automated verification
 │   └── pull_request_template.md
 ├── .well-known/
 │   └── security.txt               # RFC 9116 security standard

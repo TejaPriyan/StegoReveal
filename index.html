@@ -1054,6 +1054,9 @@
         }
 
         function decryptGCM(keyBytes, ivBytes, ciphertextWithTag, aadBytes = new Uint8Array(0)) {
+          if (!ivBytes || ivBytes.length !== 12) {
+            throw new Error('Incorrect password. Unable to decrypt this message.');
+          }
           if (ciphertextWithTag.length < 16) {
             throw new Error('Incorrect password. Unable to decrypt this message.');
           }
@@ -1165,20 +1168,11 @@
       }
 
       async function encryptBytesAESGCM(plainBytes, password) {
-        const salt = (window.crypto && window.crypto.getRandomValues)
-          ? window.crypto.getRandomValues(new Uint8Array(SALT_LENGTH))
-          : (function () {
-              const b = new Uint8Array(SALT_LENGTH);
-              for (let i = 0; i < SALT_LENGTH; i++) b[i] = Math.floor(Math.random() * 256);
-              return b;
-            })();
-        const nonce = (window.crypto && window.crypto.getRandomValues)
-          ? window.crypto.getRandomValues(new Uint8Array(NONCE_LENGTH))
-          : (function () {
-              const b = new Uint8Array(NONCE_LENGTH);
-              for (let i = 0; i < NONCE_LENGTH; i++) b[i] = Math.floor(Math.random() * 256);
-              return b;
-            })();
+        if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') {
+          throw new Error('Secure cryptographic RNG (crypto.getRandomValues) is unavailable.');
+        }
+        const salt = window.crypto.getRandomValues(new Uint8Array(SALT_LENGTH));
+        const nonce = window.crypto.getRandomValues(new Uint8Array(NONCE_LENGTH));
 
         if (window.crypto && window.crypto.subtle) {
           try {
@@ -1360,7 +1354,7 @@
         const totalBlocks = cols * rows;
         const totalBits = packetBytes.length * 8;
         if (totalBits * ROBUST_REPS > totalBlocks) {
-          throw new Error('Message too large for Social-Safe 8x8 DCT mode on this image.');
+          throw new Error('Message too large for Social-Safe 8x8 luminance block mode on this image.');
         }
 
         const out = new Uint8ClampedArray(sourcePixels);
@@ -1476,7 +1470,7 @@
         const buf2 = extractFn(step2Len);
         const salt = buf2.slice(13, 13 + saltLen);
         const nonceLen = buf2[13 + saltLen];
-        if (nonceLen > 64) {
+        if (encrypted ? nonceLen !== NONCE_LENGTH : nonceLen !== 0) {
           throw new Error('Corrupted payload header: invalid nonce length.');
         }
 
@@ -1552,7 +1546,7 @@
             return extractBytesFromPixels(pixels, n);
           }, maxLsbBytes, 'lsb');
         } catch (lsbErr) {
-          // If 1-LSB fails, automatically attempt Social-Safe 8x8 DCT luminance block extraction
+          // If 1-LSB fails, automatically attempt Social-Safe 8x8 luminance block extraction
           const totalPx = Math.floor(pixels.length / 4);
           const w = width || Math.round(Math.sqrt(totalPx));
           const h = height || Math.floor(totalPx / Math.max(1, w));
@@ -1625,7 +1619,29 @@
         setTimeout(function () { if (toast.parentNode) toast.remove(); }, 4200);
       }
 
+      let activeMediaUrls = [];
+      function clearMediaPreviews() {
+        while (activeMediaUrls.length) {
+          try { URL.revokeObjectURL(activeMediaUrls.pop()); } catch {}
+        }
+        const imgEl = document.getElementById('revealedImagePreview');
+        if (imgEl) {
+          imgEl.removeAttribute('src');
+          imgEl.classList.add('hidden');
+        }
+        const audioEl = document.getElementById('revealedAudioPlayer');
+        if (audioEl) {
+          try { audioEl.pause(); } catch {}
+          audioEl.removeAttribute('src');
+          if (typeof audioEl.load === 'function') audioEl.load();
+          audioEl.classList.add('hidden');
+        }
+        const mediaEl = document.getElementById('revealedMediaContainer');
+        if (mediaEl) mediaEl.classList.add('hidden');
+      }
+
       function resetRevealUI() {
+        clearMediaPreviews();
         state.revealImage = null;
         state.detectedPacket = null;
         state.revealedData = null;
@@ -1656,7 +1672,7 @@
         const labelEl = document.getElementById('inspectorEngineLabel');
         const engineMap = {
           'lsb': '1-LSB RGB Lossless Carrier',
-          'robust': 'Social-Safe 8x8 DCT Block Armor',
+          'robust': 'Social-Safe 8x8 Luminance Block Armor',
           'portable-link': 'Portable Armor Link'
         };
         labelEl.textContent = engineMap[h.engineType] || h.engineType;
@@ -1668,18 +1684,40 @@
         }
         if (payloadBytes.length > limit) hexPreview += '... (' + payloadBytes.length + ' bytes)';
 
-        detailsEl.innerHTML = `
-          <div><span class="text-cyan-400">Protocol Magic:</span> ${h.magic} (Version ${h.version})</div>
-          <div><span class="text-cyan-400">Engine Type:</span> ${engineMap[h.engineType] || h.engineType}</div>
-          <div><span class="text-cyan-400">Security Mode:</span> ${h.encrypted ? 'AES-256-GCM (PBKDF2-SHA256, 100k rounds)' : 'Unencrypted Plaintext'}</div>
-          <div><span class="text-cyan-400">Payload Type:</span> ${h.isFile ? 'Binary File Attachment' : 'Text Payload'}</div>
-          <div><span class="text-cyan-400">Header Size:</span> ${h.headerLength} bytes</div>
-          <div><span class="text-cyan-400">Payload Size:</span> ${formatBytes(h.payloadLength)} (${h.payloadLength} bytes)</div>
-          <div><span class="text-cyan-400">CRC32 Checksum:</span> 0x${h.crc32.toString(16).toUpperCase().padStart(8, '0')} (Verified IEEE 802.3)</div>
-          ${h.salt && h.salt.length ? `<div><span class="text-cyan-400">Salt (Hex):</span> ${Array.from(h.salt).map(b => b.toString(16).padStart(2, '0')).join('')}</div>` : ''}
-          ${h.nonce && h.nonce.length ? `<div><span class="text-cyan-400">IV Nonce (Hex):</span> ${Array.from(h.nonce).map(b => b.toString(16).padStart(2, '0')).join('')}</div>` : ''}
-          <div><span class="text-cyan-400">Raw Byte Sample:</span> <span class="text-emerald-400">${hexPreview}</span></div>
-        `;
+        const rows = [
+          ['Protocol Magic:', `${h.magic} (Version ${h.version})`, null],
+          ['Engine Type:', engineMap[h.engineType] || h.engineType, null],
+          ['Security Mode:', h.encrypted ? 'AES-256-GCM (PBKDF2-SHA256, 100k rounds)' : 'Unencrypted Plaintext', null],
+          ['Payload Type:', h.isFile ? 'Binary File Attachment' : 'Text Payload', null],
+          ['Header Size:', `${h.headerLength} bytes`, null],
+          ['Payload Size:', `${formatBytes(h.payloadLength)} (${h.payloadLength} bytes)`, null],
+          ['CRC32 Checksum:', `0x${h.crc32.toString(16).toUpperCase().padStart(8, '0')} (Verified IEEE 802.3)`, null]
+        ];
+        if (h.salt && h.salt.length) {
+          rows.push(['Salt (Hex):', Array.from(h.salt).map(b => b.toString(16).padStart(2, '0')).join(''), null]);
+        }
+        if (h.nonce && h.nonce.length) {
+          rows.push(['IV Nonce (Hex):', Array.from(h.nonce).map(b => b.toString(16).padStart(2, '0')).join(''), null]);
+        }
+        rows.push(['Raw Byte Sample:', hexPreview, 'text-emerald-400']);
+
+        detailsEl.textContent = '';
+        for (const [label, value, valueClass] of rows) {
+          const rowDiv = document.createElement('div');
+          const keySpan = document.createElement('span');
+          keySpan.className = 'text-cyan-400';
+          keySpan.textContent = label + ' ';
+          rowDiv.appendChild(keySpan);
+          if (valueClass) {
+            const valSpan = document.createElement('span');
+            valSpan.className = valueClass;
+            valSpan.textContent = value;
+            rowDiv.appendChild(valSpan);
+          } else {
+            rowDiv.appendChild(document.createTextNode(value));
+          }
+          detailsEl.appendChild(rowDiv);
+        }
       }
 
       document.getElementById('toggleHexInspectorBtn').addEventListener('click', function () {
@@ -1704,6 +1742,7 @@
         const meta = header.metadata || {};
         let decodedText = '';
 
+        clearMediaPreviews();
         const mediaContainer = document.getElementById('revealedMediaContainer');
         const imgPreview = document.getElementById('revealedImagePreview');
         const audioPlayer = document.getElementById('revealedAudioPlayer');
@@ -1727,14 +1766,18 @@
           if (mime.startsWith('image/')) {
             try {
               const blob = new Blob([rawPlainBytes], { type: mime });
-              imgPreview.src = URL.createObjectURL(blob);
+              const objUrl = URL.createObjectURL(blob);
+              activeMediaUrls.push(objUrl);
+              imgPreview.src = objUrl;
               imgPreview.classList.remove('hidden');
               mediaContainer.classList.remove('hidden');
             } catch {}
           } else if (mime.startsWith('audio/')) {
             try {
               const blob = new Blob([rawPlainBytes], { type: mime });
-              audioPlayer.src = URL.createObjectURL(blob);
+              const objUrl = URL.createObjectURL(blob);
+              activeMediaUrls.push(objUrl);
+              audioPlayer.src = objUrl;
               audioPlayer.classList.remove('hidden');
               mediaContainer.classList.remove('hidden');
             } catch {}
@@ -1766,6 +1809,7 @@
       }
 
       function inspectUploadedImage(imgObj) {
+        clearMediaPreviews();
         state.revealImage = imgObj;
         state.detectedPacket = null;
         state.revealedData = null;
@@ -1803,7 +1847,7 @@
             ? 'No hidden message was found in this image.'
             : err.message;
           document.getElementById('revealNoPayloadDetail').textContent = isNoMsg
-            ? 'Neither the RGB Least Significant Bit stream nor the 8×8 DCT luminance blocks contain a valid STEGOSHARE header. Please verify that you uploaded an encoded carrier image.'
+            ? 'Neither the RGB Least Significant Bit stream nor the 8×8 luminance blocks contain a valid STEGOSHARE header. Please verify that you uploaded an encoded carrier image.'
             : 'The image header or CRC32 integrity verification failed. The image may have been cropped, resized, or heavily altered.';
         }
       }
@@ -1885,6 +1929,11 @@
       // Global Clipboard Paste Support (Handles images AND stego links)
       window.addEventListener('paste', function (e) {
         if (!e.clipboardData) return;
+        const target = e.target;
+        const tag = target && target.tagName ? target.tagName.toLowerCase() : '';
+        if (tag === 'input' || tag === 'textarea' || (target && target.isContentEditable)) {
+          return;
+        }
 
         // Check if an image is in clipboard
         if (e.clipboardData.items) {
@@ -1919,9 +1968,13 @@
         try {
           const pktBytes = base64UrlToPacket(rawCodeStr);
           const parsed = parseStegoFromPacketBytes(pktBytes);
+          clearMediaPreviews();
+          state.revealImage = null;
           state.detectedPacket = parsed;
           const h = parsed.header;
 
+          document.getElementById('revealPreviewCard').classList.add('hidden');
+          document.getElementById('hexInspectorPanel').classList.add('hidden');
           document.getElementById('revealEmptyState').classList.add('hidden');
           document.getElementById('revealNoPayloadCard').classList.add('hidden');
           document.getElementById('revealPasswordCard').classList.add('hidden');
