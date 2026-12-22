@@ -34,7 +34,7 @@
     "test": "node --test tests/smoke.test.mjs"
   },
   "devDependencies": {
-    "tailwindcss": "^3.4.17",
+    "tailwindcss": "^4.3.5",
     "vite": "^8.4.5"
   }
 }
