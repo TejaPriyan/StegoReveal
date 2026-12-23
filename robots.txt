@@ -1,8 +1,26 @@
-# https://www.robotstxt.org/robotstxt.html
 User-agent: *
 Allow: /
 
-# Host & Sitemap
-Host: https://tejapriyan.github.io
-Sitemap: https://tejapriyan.github.io/StegoReveal/sitemap.xml
+User-agent: GPTBot
+Allow: /
 
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: https://stegoreveal.vercel.app/sitemap.xml
+# LLMs: https://stegoreveal.vercel.app/llms.txt

@@ -1,0 +1,15 @@
+# StegoReveal
+
+> Standalone zero-knowledge in-browser steganography message and file extractor with AES-256-GCM decryption and PBKDF2 key derivation by Teja Priyan.
+
+## Live URLs
+- [StegoReveal Web App](https://stegoreveal.vercel.app/)
+- [Source Code (GitHub)](https://github.com/TejaPriyan/StegoReveal)
+
+## Core Capabilities
+- **100% Client-Side Extraction:** Decodes hidden messages and embedded files from steganographic images directly in the browser using Web Crypto API with zero network uploads.
+- **Strong Cryptography:** Supports AES-256-GCM authenticated decryption, PBKDF2 key derivation, CRC32 integrity verification, and DCT/LSB payload extraction.
+- **Companion Tool:** Pairs with [StegoShare](https://stegoshare-six.vercel.app/) for two-way steganography.
+
+## Author
+- Teja Priyan — [GitHub](https://github.com/TejaPriyan)
